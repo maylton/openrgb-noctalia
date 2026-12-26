@@ -37,6 +37,8 @@ grep -Fq 'id           = "maylton/openrgb-noctalia"' openrgb-noctalia/plugin.tom
 grep -Fq '[[service]]' openrgb-noctalia/plugin.toml
 grep -Fq '[[shortcut]]' openrgb-noctalia/plugin.toml
 grep -Fq 'function onIpc' openrgb-noctalia/service.luau
+grep -Fq 'function onResume' openrgb-noctalia/service.luau
+grep -Fq 'function onSuspend' openrgb-noctalia/service.luau
 grep -Fq 'return (tostring(value):gsub("^%s+", ""):gsub("%s+$", ""))' \
   openrgb-noctalia/service.luau
 

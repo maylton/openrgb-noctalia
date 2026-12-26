@@ -71,6 +71,8 @@ local lastScheme = ""
 local lastNockyRevision = ""
 local lastAlbumAuraFingerprint = ""
 local bootstrapped = false
+local resumePending = false
+local resumeAttempts = 0
 
 local status = {
   available = false,
@@ -471,6 +473,76 @@ local function setRuntimeEnabled(value)
   end
 end
 
+local RESUME_MAX_ATTEMPTS = 30
+
+local function retryResumeApply()
+  if not resumePending then
+    return
+  end
+  if not effectiveEnabled() then
+    resumePending = false
+    resumeAttempts = 0
+    return
+  end
+  if commandPending then
+    return
+  end
+  if not noctalia.commandExists("openrgb") then
+    resumePending = false
+    resumeAttempts = 0
+    publishState("missing-dependency", "openrgb command not found")
+    return
+  end
+  if lastAppliedInput ~= "" then
+    resumePending = false
+    resumeAttempts = 0
+    return
+  end
+
+  resumeAttempts = resumeAttempts + 1
+  if resumeAttempts > RESUME_MAX_ATTEMPTS then
+    resumePending = false
+    resumeAttempts = 0
+    writeLog("resume reapply gave up after " .. RESUME_MAX_ATTEMPTS .. " attempts")
+    return
+  end
+
+  -- Re-read the bridge output directly: template post_hooks only fire
+  -- on templates-apply, and USB devices may still be re-enumerating
+  -- immediately after wake, so retry on each update tick until the
+  -- apply succeeds (lastAppliedInput is set only on success).
+  local color = normalizeColor(noctalia.readFile(bridgeOutputPath))
+  if color ~= nil then
+    applyColor(color, "noctalia")
+  end
+  applyNocky()
+end
+
+function onSuspend()
+  writeLog("system going to sleep")
+end
+
+function onResume()
+  -- Devices lose software-controlled state across suspend (USB devices
+  -- re-enumerate), but nothing forces a reapply while colors are
+  -- unchanged afterwards. Forget what was "already applied" and let
+  -- the retry loop above re-send the current color until it sticks.
+  -- Async callbacks from before the suspend may never fire, so also
+  -- clear the pending flags they guard.
+  commandPending = false
+  schemePending = false
+  lastAppliedInput = ""
+  lastAppliedOutput = ""
+  lastSource = ""
+  lastScheme = ""
+  lastNockyRevision = ""
+  lastAlbumAuraFingerprint = ""
+  resumePending = true
+  resumeAttempts = 0
+  writeLog("resumed from suspend; reapplying current color")
+  retryResumeApply()
+end
+
 function update()
   local interval = tonumber(cfg("poll_interval_ms", 1000)) or 1000
   if interval < 500 then
@@ -486,6 +558,7 @@ function update()
     return
   end
 
+  retryResumeApply()
   inspectScheme()
   applyNocky()
 end
